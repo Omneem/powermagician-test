@@ -1,0 +1,58 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>PowerMagician · Проверка связи</title>
+<style>
+*{box-sizing:border-box}body{background:#121917;color:#f3f2e8;max-width:620px;margin:auto;padding:24px 16px;font:16px/1.45 system-ui}small{color:#99cdbc;letter-spacing:.1em}h1{font:30px Georgia;margin:6px 0 16px}article{background:#1f2a27;border:1px solid #37423d;border-radius:14px;padding:12px 14px;margin:10px 0}header{display:flex;justify-content:space-between;align-items:center;gap:6px}span,p{font-size:14px;color:#c2d0cc}section{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:7px}div{font-size:14px}b{color:#94eec7}i{color:#ffbe95;font-style:normal}h2{font-size:17px;margin:18px 0 8px}button{background:#c4f4dc;border:0;padding:12px 18px;border-radius:22px;color:#102d22;font:600 15px system-ui}
+</style>
+<small>POWER MAGICIAN</small><h1>Проверка связи</h1>
+<main></main><h2 id="status">Проверяю три адреса…</h2><p id="explain">До 16 секунд. Оставьте вкладку открытой.</p>
+<button hidden onclick="location.reload()">Повторить</button>
+<p>Проверка выполняется здесь. Страница не сохраняет IP и не отправляет отчёт. Запросы идут на три адреса сайта. Страна и узел указаны по данным Cloudflare.</p>
+<script>
+const nonce=Date.now(),entries=[['Основной .ru','powermagician.ru'],['Тестовый .ru','test.powermagician.ru'],['Workers.dev','powermagician-web-preview.oxytaid.workers.dev']];
+function deadline(fn){
+ const controller=new AbortController();
+ let timer;
+ return Promise.race([fn(controller.signal),new Promise((_,reject)=>timer=setTimeout(()=>{reject(Error('timeout'));controller.abort()},15000))]).finally(()=>clearTimeout(timer));
+}
+function photo(url,w,h,signal){
+ return new Promise((resolve,reject)=>{
+  const img=new Image();
+  img.referrerPolicy='no-referrer';
+  img.onload=()=>img.naturalWidth===w&&img.naturalHeight===h?resolve():reject(Error('size'));
+  img.onerror=()=>reject(Error('image'));
+  signal.onabort=()=>img.removeAttribute('src');
+  img.src=url;
+ });
+}
+async function run([label,host]){
+ const root='https://'+host,el=document.createElement('article');
+ el.innerHTML='<header><strong>'+label+'</strong><span>…</span></header><section><div>Фото 9 КБ · <output>…</output></div><div>Фото 75 КБ · <output>…</output></div></section>';
+ document.querySelector('main').append(el);
+ const url=path=>root+path+'?pmcheck='+nonce;
+ async function probe(node,fn){
+  const start=performance.now();
+  try{
+   const info=await deadline(fn);
+   const b=document.createElement('b');b.textContent=info||'✓ '+((performance.now()-start)/1000).toFixed(1)+' с';node.replaceChildren(b);return true;
+  }catch(e){
+   const i=document.createElement('i');i.textContent=e.message==='timeout'?'тайм-аут':e.message.startsWith('HTTP ')?e.message:'сбой';node.replaceChildren(i);return false;
+  }
+ }
+ const outs=el.querySelectorAll('output');
+ return Promise.all([probe(el.querySelector('span'),async signal=>{
+  const r=await fetch(url('/cdn-cgi/trace'),{cache:'no-store',credentials:'omit',signal});
+  if(!r.ok)throw Error('HTTP '+r.status);
+  const text=await r.text(),get=k=>text.split('\n').find(l=>l.startsWith(k+'='))?.split('=')[1];
+  if(get('h')!==host)throw Error('trace');
+  return get('loc')+' · '+get('colo')+' · '+get('http')+' · '+(get('ip')?.includes(':')?'IPv6':'IPv4');
+ }),probe(outs[0],s=>photo(url('/static/images/2-mobile.webp'),900,506,s)),probe(outs[1],s=>photo(url('/static/images/background-mobile.webp'),900,600,s))]);
+}
+Promise.all(entries.map(run)).then(([a,b,c])=>{
+ let result='Результаты различаются. Сравните строки и время ответа.';
+ if(a.every(Boolean)&&b.every(Boolean)&&c.every(Boolean))result='Все три адреса доступны. Обе картинки загружены с каждого адреса.';
+ else if(!a.some(Boolean)&&!b.some(Boolean)&&c.every(Boolean))result='Оба адреса .ru недоступны. Тот же сервер через workers.dev отвечает. Сбой возникает и без загрузки главной страницы.';
+ else if(a[1]&&!a[2]&&c[2])result='С основного адреса загрузилась только маленькая картинка. Возможен обрыв передачи данных.';
+ else if(a[1]&&a[2])result='Обе картинки основного сайта загружаются. Стоит отдельно проверить открытие страницы в браузере.';
+ else if(!a.some(Boolean)&&!b.some(Boolean)&&!c.some(Boolean))result='В этой вкладке не прошёл ни один запрос. Возможна блокировка внешних ресурсов браузером или сетью.';
+ document.querySelector('h2').textContent='Готово';document.querySelector('#explain').textContent=result;document.querySelector('button').hidden=false;
+});
+</script></html>
